@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
+from tempfile import gettempdir
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -104,3 +106,33 @@ class LocalInspectionConfig(BaseModel):
     onnx_model_path: Path = Field(default=PROJECT_ROOT / "outputs" / "model" / "model.onnx")
     sqlite_db_path: Path = Field(default=PROJECT_ROOT / "outputs" / "inspections.db")
     rois: list[RoiSpec] = Field(default_factory=default_rois)
+
+
+class AwsInspectionConfig(BaseModel):
+    """AWS deployment configuration (S3 + DynamoDB + Lambda/ECS cache)."""
+
+    region_name: str = Field(default="us-east-1")
+    assets_bucket: str = Field(default="pcb-inspection-assets")
+    golden_s3_key: str = Field(default="reference/golden_pcb.png")
+    onnx_model_s3_key: str = Field(default="models/patchcore/model.onnx")
+    evidences_bucket: str = Field(default="pcb-inspection-evidences")
+    evidences_prefix: str = Field(default="evidences")
+    dynamodb_table_name: str = Field(default="pcb-inspections")
+    local_cache_dir: Path = Field(default=Path(gettempdir()) / "pcb-inspection-cache")
+    rois: list[RoiSpec] = Field(default_factory=default_rois)
+
+    @classmethod
+    def from_env(cls) -> AwsInspectionConfig:
+        """Build AWS configuration from environment variables (e.g. inside AWS Lambda/ECS)."""
+        defaults = cls()
+        return cls(
+            region_name=os.getenv("AWS_REGION", defaults.region_name),
+            assets_bucket=os.getenv("PCB_ASSETS_BUCKET", defaults.assets_bucket),
+            golden_s3_key=os.getenv("PCB_GOLDEN_S3_KEY", defaults.golden_s3_key),
+            onnx_model_s3_key=os.getenv("PCB_ONNX_S3_KEY", defaults.onnx_model_s3_key),
+            evidences_bucket=os.getenv("PCB_EVIDENCES_BUCKET", defaults.evidences_bucket),
+            evidences_prefix=os.getenv("PCB_EVIDENCES_PREFIX", defaults.evidences_prefix),
+            dynamodb_table_name=os.getenv("PCB_DYNAMODB_TABLE", defaults.dynamodb_table_name),
+            local_cache_dir=Path(os.getenv("PCB_CACHE_DIR", str(defaults.local_cache_dir))),
+        )
+
