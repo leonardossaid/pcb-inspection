@@ -1,0 +1,39 @@
+# Virtual environments
+.venv/
+venv/
+ENV/
+
+# Python bytecode & packaging
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local runtime datasets & outputs (keep folder structure and golden_pcb.png)
+data/raw_dataset/*
+!data/raw_dataset/.gitkeep
+data/samples/*
+!data/samples/.gitkeep
+data/dataset/good/*
+!data/dataset/good/.gitkeep
+data/dataset/bad/*
+!data/dataset/bad/.gitkeep
+
+outputs/*.db
+outputs/*.db-journal
+outputs/*.db-wal
+outputs/evidences/*
+!outputs/evidences/.gitkeep
+outputs/model/*
+!outputs/model/.gitkeep
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
