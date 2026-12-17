@@ -19,6 +19,11 @@ dependencies = [
 train = [
     "anomalib>=1.1.0",
     "torch>=2.1.0",
+    "onnx>=1.16.0",
+    "onnxscript>=0.1.0",
+]
+aws = [
+    "boto3>=1.34.0",
 ]
 
 [tool.setuptools]

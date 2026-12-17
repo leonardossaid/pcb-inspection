@@ -42,6 +42,7 @@ def train_and_export_patchcore(
 ) -> Path:
     """Fit PatchCore using `anomalib.data.Folder` and `anomalib.engine.Engine`, then export ONNX."""
     try:
+        import torch
         from anomalib.data import Folder
         from anomalib.deploy import ExportType
         from anomalib.engine import Engine
@@ -88,6 +89,8 @@ def train_and_export_patchcore(
         "num_neighbors": num_neighbors,
     }
     patchcore_params = inspect.signature(Patchcore.__init__).parameters
+    if "visualizer" in patchcore_params:
+        patchcore_kwargs["visualizer"] = False
     if "pre_processor" in patchcore_params and hasattr(Patchcore, "configure_pre_processor"):
         patchcore_kwargs["pre_processor"] = Patchcore.configure_pre_processor(
             image_size=(image_size, image_size)
@@ -107,18 +110,51 @@ def train_and_export_patchcore(
     )
     engine.fit(model=model, datamodule=datamodule)
 
+    # Strip internal PreProcessor before ONNX export so exported model accepts
+    # standard ImageNet-normalized NCHW float32 inputs from OnnxAnomalyScorer.
+    if hasattr(model, "pre_processor"):
+        model.pre_processor = torch.nn.Identity()
+
     export_kwargs: dict[str, object] = {
         "model": model,
         "export_type": ExportType.ONNX,
         "export_root": str(output_dir),
         "input_size": (image_size, image_size),
     }
-    exported_path = Path(engine.export(**export_kwargs))  # type: ignore[arg-type]
+    export_params = inspect.signature(engine.export).parameters
+    try:
+        exported_result = engine.export(**export_kwargs)  # type: ignore[arg-type]
+    except Exception:
+        if "onnx_kwargs" in export_params:
+            export_kwargs["onnx_kwargs"] = {"dynamo": False}
+            exported_result = engine.export(**export_kwargs)  # type: ignore[arg-type]
+        else:
+            raise
+
+    if exported_result is None:
+        raise RuntimeError("Anomalib ONNX export returned None.")
+    exported_path = Path(exported_result)
 
     canonical_onnx_path = output_dir / "model.onnx"
     if exported_path.is_file() and exported_path.resolve() != canonical_onnx_path.resolve():
-        shutil.copy2(exported_path, canonical_onnx_path)
-        print(f"[train_patchcore] Copied ONNX model to canonical path: {canonical_onnx_path}")
+        try:
+            import onnx
+
+            onnx_proto = onnx.load(str(exported_path), load_external_data=True)
+            onnx.save_model(
+                onnx_proto,
+                str(canonical_onnx_path),
+                save_as_external_data=False,
+            )
+            print(
+                f"[train_patchcore] Saved self-contained ONNX model to canonical path: {canonical_onnx_path}"
+            )
+        except Exception:
+            shutil.copy2(exported_path, canonical_onnx_path)
+            sidecar_data = exported_path.with_name(f"{exported_path.name}.data")
+            if sidecar_data.is_file():
+                shutil.copy2(sidecar_data, canonical_onnx_path.with_name("model.onnx.data"))
+            print(f"[train_patchcore] Copied ONNX model to canonical path: {canonical_onnx_path}")
         return canonical_onnx_path
 
     print(f"[train_patchcore] Exported ONNX model: {exported_path}")

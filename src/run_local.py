@@ -68,9 +68,11 @@ def generate_demo_samples(golden_bgr: np.ndarray, samples_dir: Path) -> list[Pat
     cv2.imwrite(str(ok_path), ok_img)
     created.append(ok_path)
 
-    # 2. Board REVIEW (moderate anomaly on C12 capacitor bank)
+    # 2. Board REVIEW (moderate anomaly on C12 capacitor bank -> score in [0.35, 0.65))
     review_img = golden_bgr.copy()
-    cv2.rectangle(review_img, (548, 155), (618, 225), (120, 180, 210), -1)
+    cv2.rectangle(review_img, (545, 145), (636, 225), (235, 240, 245), -1)
+    for lx in range(552, 632, 16):
+        cv2.line(review_img, (lx, 147), (lx, 223), (20, 20, 220), 2)
     review_path = samples_dir / "PCB_DEMO_002_REVIEW.png"
     cv2.imwrite(str(review_path), review_img)
     created.append(review_path)
