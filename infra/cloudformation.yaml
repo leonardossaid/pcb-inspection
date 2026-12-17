@@ -1,0 +1,138 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: "PCB Visual Inspection Serverless Stack (S3 + DynamoDB + Lambda Container Image)"
+
+Parameters:
+  ProjectPrefix:
+    Type: String
+    Default: pcb-inspection
+  LambdaImageUri:
+    Type: String
+    Description: "ECR Image URI (<account>.dkr.ecr.<region>.amazonaws.com/pcb-inspection:latest)"
+
+Resources:
+  AssetsBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "${ProjectPrefix}-assets-${AWS::AccountId}"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  EvidencesBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "${ProjectPrefix}-evidences-${AWS::AccountId}"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  InspectionsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${ProjectPrefix}-inspections"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: board_serial
+          AttributeType: S
+        - AttributeName: inspection_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: board_serial
+          KeyType: HASH
+        - AttributeName: inspection_id
+          KeyType: RANGE
+
+  InspectionLambdaRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: PcbInspectionDataAccess
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                Resource:
+                  - !Sub "${AssetsBucket.Arn}/*"
+                  - !Sub "arn:aws:s3:::${ProjectPrefix}-incoming-${AWS::AccountId}/*"
+              - Effect: Allow
+                Action:
+                  - s3:PutObject
+                Resource:
+                  - !Sub "${EvidencesBucket.Arn}/*"
+              - Effect: Allow
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:GetItem
+                  - dynamodb:Query
+                Resource:
+                  - !GetAtt InspectionsTable.Arn
+
+  InspectionLambdaFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub "${ProjectPrefix}-worker"
+      PackageType: Image
+      Code:
+        ImageUri: !Ref LambdaImageUri
+      Role: !GetAtt InspectionLambdaRole.Arn
+      MemorySize: 1536
+      Timeout: 30
+      Environment:
+        Variables:
+          PCB_ASSETS_BUCKET: !Ref AssetsBucket
+          PCB_GOLDEN_S3_KEY: reference/golden_pcb.png
+          PCB_ONNX_S3_KEY: models/patchcore/model.onnx
+          PCB_EVIDENCES_BUCKET: !Ref EvidencesBucket
+          PCB_EVIDENCES_PREFIX: evidences
+          PCB_DYNAMODB_TABLE: !Ref InspectionsTable
+
+  IncomingBucketPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref InspectionLambdaFunction
+      Principal: s3.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub "arn:aws:s3:::${ProjectPrefix}-incoming-${AWS::AccountId}"
+
+  IncomingBucket:
+    Type: AWS::S3::Bucket
+    DependsOn: IncomingBucketPermission
+    Properties:
+      BucketName: !Sub "${ProjectPrefix}-incoming-${AWS::AccountId}"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      NotificationConfiguration:
+        LambdaConfigurations:
+          - Event: s3:ObjectCreated:*
+            Function: !GetAtt InspectionLambdaFunction.Arn
+
+Outputs:
+  AssetsBucketName:
+    Value: !Ref AssetsBucket
+  IncomingBucketName:
+    Value: !Ref IncomingBucket
+  EvidencesBucketName:
+    Value: !Ref EvidencesBucket
+  DynamoDbTableName:
+    Value: !Ref InspectionsTable
+  LambdaFunctionArn:
+    Value: !GetAtt InspectionLambdaFunction.Arn

@@ -112,6 +112,10 @@ class AwsInspectionConfig(BaseModel):
     """AWS deployment configuration (S3 + DynamoDB + Lambda/ECS cache)."""
 
     region_name: str = Field(default="us-east-1")
+    endpoint_url: str | None = Field(
+        default=None,
+        description="Optional custom AWS endpoint URL (e.g. http://localhost:4566 for LocalStack)",
+    )
     assets_bucket: str = Field(default="pcb-inspection-assets")
     golden_s3_key: str = Field(default="reference/golden_pcb.png")
     onnx_model_s3_key: str = Field(default="models/patchcore/model.onnx")
@@ -125,8 +129,10 @@ class AwsInspectionConfig(BaseModel):
     def from_env(cls) -> AwsInspectionConfig:
         """Build AWS configuration from environment variables (e.g. inside AWS Lambda/ECS)."""
         defaults = cls()
+        raw_endpoint = os.getenv("AWS_ENDPOINT_URL", "").strip()
         return cls(
             region_name=os.getenv("AWS_REGION", defaults.region_name),
+            endpoint_url=raw_endpoint or None,
             assets_bucket=os.getenv("PCB_ASSETS_BUCKET", defaults.assets_bucket),
             golden_s3_key=os.getenv("PCB_GOLDEN_S3_KEY", defaults.golden_s3_key),
             onnx_model_s3_key=os.getenv("PCB_ONNX_S3_KEY", defaults.onnx_model_s3_key),

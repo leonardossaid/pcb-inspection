@@ -41,6 +41,7 @@ class AwsInspectionRuntime:
             dynamodb_table_name=config.dynamodb_table_name,
             evidences_prefix=config.evidences_prefix,
             region_name=config.region_name,
+            endpoint_url=config.endpoint_url,
             s3_client=s3_client,
             dynamodb_table=dynamodb_table,
         )

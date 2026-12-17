@@ -1,0 +1,36 @@
+services:
+  localstack:
+    image: localstack/localstack:3.8
+    container_name: pcb-localstack
+    ports:
+      - "4566:4566"
+    environment:
+      - SERVICES=s3,dynamodb
+      - DEFAULT_REGION=us-east-1
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:4566/_localstack/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  pcb-lambda:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: pcb-inspection-lambda
+    ports:
+      - "9000:8080"
+    depends_on:
+      localstack:
+        condition: service_healthy
+    environment:
+      - AWS_REGION=us-east-1
+      - AWS_ENDPOINT_URL=http://localstack:4566
+      - AWS_ACCESS_KEY_ID=test
+      - AWS_SECRET_ACCESS_KEY=test
+      - PCB_ASSETS_BUCKET=pcb-inspection-assets
+      - PCB_GOLDEN_S3_KEY=reference/golden_pcb.png
+      - PCB_ONNX_S3_KEY=models/patchcore/model.onnx
+      - PCB_EVIDENCES_BUCKET=pcb-inspection-evidences
+      - PCB_EVIDENCES_PREFIX=evidences
+      - PCB_DYNAMODB_TABLE=pcb-inspections

@@ -176,3 +176,13 @@ def test_lambda_handler_processes_s3_object_created_event(tmp_path: Path) -> Non
         "pcb-evidences",
         "evidences/PCB_LOT9_0042/u1_fail.png",
     ) in s3.objects
+
+
+def test_aws_config_from_env_supports_custom_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AWS_ENDPOINT_URL", "http://localstack:4566")
+    monkeypatch.setenv("PCB_DYNAMODB_TABLE", "custom-pcb-table")
+
+    cfg = AwsInspectionConfig.from_env()
+    assert cfg.endpoint_url == "http://localstack:4566"
+    assert cfg.dynamodb_table_name == "custom-pcb-table"
+

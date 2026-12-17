@@ -51,6 +51,7 @@ class AwsInspectionStorage:
         dynamodb_table_name: str,
         evidences_prefix: str = "evidences",
         region_name: str = "us-east-1",
+        endpoint_url: str | None = None,
         s3_client: Any | None = None,
         dynamodb_table: Any | None = None,
     ) -> None:
@@ -58,19 +59,35 @@ class AwsInspectionStorage:
         self.evidences_prefix = evidences_prefix.strip("/")
         self.dynamodb_table_name = dynamodb_table_name
         self.region_name = region_name
+        self.endpoint_url = endpoint_url
 
         if s3_client is None or dynamodb_table is None:
             try:
                 import boto3
+                from botocore.config import Config as BotocoreConfig
             except ImportError as exc:
                 raise RuntimeError(
                     'AWS dependencies (`boto3`) are not installed. Install with: pip install -e ".[aws]"'
                 ) from exc
 
             if s3_client is None:
-                s3_client = boto3.client("s3", region_name=region_name)
+                s3_cfg = (
+                    BotocoreConfig(s3={"addressing_style": "path"})
+                    if endpoint_url is not None
+                    else None
+                )
+                s3_client = boto3.client(
+                    "s3",
+                    region_name=region_name,
+                    endpoint_url=endpoint_url,
+                    config=s3_cfg,
+                )
             if dynamodb_table is None:
-                dynamodb_res = boto3.resource("dynamodb", region_name=region_name)
+                dynamodb_res = boto3.resource(
+                    "dynamodb",
+                    region_name=region_name,
+                    endpoint_url=endpoint_url,
+                )
                 dynamodb_table = dynamodb_res.Table(dynamodb_table_name)
 
         self.s3_client = s3_client

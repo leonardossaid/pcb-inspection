@@ -45,8 +45,11 @@ pcb-inspection/
 ├── outputs/
 │   ├── evidences/              # Saved ROI crops flagged as REVIEW or FAIL
 │   └── model/                  # Exported self-contained PatchCore ONNX model (model.onnx)
+├── infra/
+│   └── cloudformation.yaml     # Serverless stack (S3 + DynamoDB + IAM + Lambda Image)
 ├── scripts/
-│   └── prepare_dataset.py      # CLI to slice annotated PCB datasets (TXT / Pascal VOC XML)
+│   ├── prepare_dataset.py      # CLI to slice annotated PCB datasets (TXT / Pascal VOC XML)
+│   └── simulate_aws_local.py   # End-to-end AWS simulation on LocalStack + Lambda container
 ├── src/
 │   ├── __init__.py
 │   ├── config.py               # Pydantic schemas (RoiSpec, LocalInspectionConfig, AwsInspectionConfig)
@@ -61,6 +64,8 @@ pcb-inspection/
 ├── tests/
 │   ├── test_pipeline.py        # Unit and integration tests for vision, dataset, and local storage
 │   └── test_aws.py             # Offline unit tests for S3, DynamoDB, and Lambda handler
+├── Dockerfile                  # Production AWS Lambda Python 3.12 container image
+├── docker-compose.yml          # LocalStack (S3 + DynamoDB) + Lambda Runtime Emulator
 └── pyproject.toml
 ```
 
@@ -84,6 +89,9 @@ uv pip install -e ".[train]"
 
 # Optional — AWS cloud integration (boto3 for S3 & DynamoDB)
 uv pip install -e ".[aws]"
+
+# Optional — Local HTTP AWS emulator without Docker (boto3 + Moto server)
+uv pip install -e ".[aws-sim]"
 ```
 
 ---
@@ -133,11 +141,54 @@ Outputs:
 
 The exact same vision core runs inside an **AWS Lambda (Container Image)** function or **ECS / AWS IoT Greengrass** service triggered by `s3:ObjectCreated:*` events.
 
+### Option A — Simulate AWS Locally (No AWS Account Required)
+
+#### 1. Instant Python HTTP AWS Emulator (No Docker Daemon Needed)
+Spins up a real local HTTP S3 + DynamoDB emulator (`moto[server]`) and invokes `src.lambda_handler.handler` over `boto3` HTTP endpoints:
+
+```powershell
+uv pip install -e ".[aws-sim]"
+
+# Run full S3 -> Lambda -> DynamoDB + S3 Evidences simulation:
+python scripts/simulate_aws_local.py --embedded
+
+# Also upload outputs/model/model.onnx to S3 and run OnnxAnomalyScorer inside Lambda:
+python scripts/simulate_aws_local.py --embedded --upload-onnx
+```
+
+#### 2. Full Container Simulation (Docker Desktop + LocalStack + Lambda RIE)
+Using `docker-compose.yml`, you can spin up **LocalStack** (`S3` + `DynamoDB`) alongside the production **`Dockerfile`** (`public.ecr.aws/lambda/python:3.12` with the AWS Lambda Runtime Interface Emulator):
+
+```powershell
+# 1. Make sure Docker Desktop is open, then build & start containers
+docker compose up -d --build
+
+# 2. Provision S3 buckets & DynamoDB table, upload boards, invoke Lambda container, and inspect results
+python scripts/simulate_aws_local.py --upload-onnx
+
+# 3. Stop containers when finished
+docker compose down
+```
+
+### Option B — Deploy to a Real AWS Account (ECR + CloudFormation)
+
+1. Push `Dockerfile` to an **Amazon ECR** repository (`docker build -t pcb-inspection .` → `docker push <account>.dkr.ecr.<region>.amazonaws.com/pcb-inspection:latest`).
+2. Deploy the serverless stack defined in `infra/cloudformation.yaml`:
+   ```powershell
+   aws cloudformation deploy `
+     --template-file infra/cloudformation.yaml `
+     --stack-name pcb-inspection-stack `
+     --capabilities CAPABILITY_IAM `
+     --parameter-overrides LambdaImageUri=<account>.dkr.ecr.<region>.amazonaws.com/pcb-inspection:latest
+   ```
+3. Upload `data/golden_pcb.png` (to `reference/golden_pcb.png`) and `outputs/model/model.onnx` (to `models/patchcore/model.onnx`) into the created assets bucket, then drop PCB images into the incoming bucket to trigger inspection automatically.
+
 ### Environment Variables (`AwsInspectionConfig.from_env()`)
 
 | Variable | Default | Description |
 | :--- | :--- | :--- |
 | `AWS_REGION` | `us-east-1` | Target AWS region |
+| `AWS_ENDPOINT_URL` | *(None)* | Custom AWS endpoint (e.g., `http://localstack:4566` for LocalStack) |
 | `PCB_ASSETS_BUCKET` | `pcb-inspection-assets` | S3 bucket storing the golden template and `model.onnx` |
 | `PCB_GOLDEN_S3_KEY` | `reference/golden_pcb.png` | S3 object key for the golden PCB image |
 | `PCB_ONNX_S3_KEY` | `models/patchcore/model.onnx` | S3 object key for the exported ONNX model |
