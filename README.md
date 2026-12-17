@@ -59,10 +59,12 @@ pcb-inspection/
 │   ├── storage_local.py        # Local persistence adapter (SQLite + filesystem evidences)
 │   ├── storage_aws.py          # AWS persistence adapter (Amazon S3 + Amazon DynamoDB)
 │   ├── train_patchcore.py      # Anomalib PatchCore training & ExportType.ONNX export
+│   ├── evaluate_model.py       # ROC-AUC, PR-AUC, 3-zone triage, threshold calibration & latency benchmark
 │   ├── run_local.py            # Local batch inspection runner
 │   └── lambda_handler.py       # AWS Lambda entrypoint for S3 ObjectCreated events
 ├── tests/
 │   ├── test_pipeline.py        # Unit and integration tests for vision, dataset, and local storage
+│   ├── test_evaluation.py      # Unit tests for ROC/PR curves, threshold calibration, and triage metrics
 │   └── test_aws.py             # Offline unit tests for S3, DynamoDB, and Lambda handler
 ├── Dockerfile                  # Production AWS Lambda Python 3.12 container image
 ├── docker-compose.yml          # LocalStack (S3 + DynamoDB) + Lambda Runtime Emulator
@@ -120,7 +122,17 @@ python -m src.train_patchcore `
   --image-size 256
 ```
 
-### 3. Run Local Inspection (`src/run_local.py`)
+### 3. Evaluate Exported ONNX Model (`src/evaluate_model.py`)
+Evaluates `outputs/model/model.onnx` over a held-out dataset (`<dataset_dir>/good` and `<dataset_dir>/bad`), computing **ROC-AUC**, **PR-AUC**, **Optimal F1 & High-Recall Threshold Calibration**, **3-Zone AOI Triage (`PASS` / `REVIEW` / `FAIL`)**, and **CPU Inference Latency (`mean`, `P50`, `P95`, `patches/sec`)**, while saving charts (`evaluation_curves.png`, `triage_and_confusion.png`, `sample_predictions.png`), `metrics.json`, and `predictions.csv` to `outputs/evaluation/`:
+
+```powershell
+python -m src.evaluate_model `
+  --dataset-dir data/dataset_test `
+  --model-path outputs/model/model.onnx `
+  --output-dir outputs/evaluation
+```
+
+### 4. Run Local Inspection (`src/run_local.py`)
 Aligns and inspects all board images in `data/samples/` against `data/golden_pcb.png`. Automatically uses `OnnxAnomalyScorer` when `outputs/model/model.onnx` exists, or falls back to `HeuristicAnomalyScorer` for initial smoke tests:
 
 ```powershell

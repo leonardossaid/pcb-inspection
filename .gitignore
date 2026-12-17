@@ -23,10 +23,12 @@ data/dataset/good/*
 !data/dataset/good/.gitkeep
 data/dataset/bad/*
 !data/dataset/bad/.gitkeep
+data/dataset_test/
 
 outputs/*.db
 outputs/*.db-journal
 outputs/*.db-wal
+outputs/evaluation/
 outputs/evidences/*
 !outputs/evidences/.gitkeep
 outputs/model/*
