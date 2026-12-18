@@ -37,6 +37,7 @@ def train_and_export_patchcore(
     eval_batch_size: int = 16,
     coreset_sampling_ratio: float = 0.1,
     num_neighbors: int = 9,
+    normal_split_ratio: float = 0.1,
     num_workers: int = 0,
     accelerator: str = "auto",
 ) -> Path:
@@ -79,6 +80,8 @@ def train_and_export_patchcore(
     folder_params = inspect.signature(Folder.__init__).parameters
     if "image_size" in folder_params:
         folder_kwargs["image_size"] = (image_size, image_size)
+    if "normal_split_ratio" in folder_params:
+        folder_kwargs["normal_split_ratio"] = normal_split_ratio
 
     datamodule = Folder(**folder_kwargs)  # type: ignore[arg-type]
 
@@ -112,6 +115,7 @@ def train_and_export_patchcore(
 
     # Strip internal PreProcessor before ONNX export so exported model accepts
     # standard ImageNet-normalized NCHW float32 inputs from OnnxAnomalyScorer.
+    model = model.cpu()
     if hasattr(model, "pre_processor"):
         model.pre_processor = torch.nn.Identity()
 
@@ -179,6 +183,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Output directory for checkpoints and ONNX export (default: outputs/model)",
     )
     parser.add_argument("--backbone", type=str, default="resnet18", help="Feature backbone")
+    parser.add_argument(
+        "--layers",
+        nargs="+",
+        default=["layer2", "layer3"],
+        help="Backbone feature layers to extract (e.g., --layers layer1 layer2 layer3)",
+    )
     parser.add_argument("--image-size", type=int, default=256, help="Input image size (square)")
     parser.add_argument("--train-batch-size", type=int, default=16, help="Training batch size")
     parser.add_argument("--eval-batch-size", type=int, default=16, help="Evaluation batch size")
@@ -189,6 +199,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Coreset subsampling ratio in (0, 1]",
     )
     parser.add_argument("--num-neighbors", type=int, default=9, help="k-NN neighbors for scoring")
+    parser.add_argument(
+        "--normal-split-ratio",
+        type=float,
+        default=0.1,
+        help="Fraction of normal images reserved for internal validation (default: 0.1)",
+    )
     parser.add_argument(
         "--num-workers",
         type=int,
@@ -210,11 +226,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         dataset_dir=args.dataset_dir,
         output_dir=args.output_dir,
         backbone=args.backbone,
+        layers=args.layers,
         image_size=args.image_size,
         train_batch_size=args.train_batch_size,
         eval_batch_size=args.eval_batch_size,
         coreset_sampling_ratio=args.coreset_sampling_ratio,
         num_neighbors=args.num_neighbors,
+        normal_split_ratio=args.normal_split_ratio,
         num_workers=args.num_workers,
         accelerator=args.accelerator,
     )

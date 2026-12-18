@@ -132,6 +132,22 @@ python -m src.evaluate_model `
   --output-dir outputs/evaluation
 ```
 
+#### Benchmark & Ablation Results (300 Held-Out Patches — 82 Unseen DeepPCB Boards)
+
+All runs below are evaluated on the exact same zero-leakage test set (`150 good` + `150 bad` patches from 82 held-out boards, with `0%` board overlap against training) using `OnnxAnomalyScorer` (`CPUExecutionProvider`):
+
+| Experiment | Backbone | Train `good` Patches | ROC-AUC | PR-AUC | Best F1 | Accuracy | Specificity @ F1 | CPU Latency (P50) |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Heuristic Baseline** | — | — | `0.7429` | `0.6990` | `0.7684` | `70.7%` | `44.0%` | `0.26 ms` |
+| **PatchCore v1 (Smoke)** | `resnet18` | `60` (23 boards) | `0.7912` | `0.6991` | `0.7882` | `73.7%` | `49.3%` | `24.3 ms` |
+| **PatchCore v2 (SKU Split)** | `resnet18` | `292` (`stride=256`) | `0.8590` | `0.7780` | `0.8276` | `80.0%` | `64.0%` | `37.2 ms` |
+| **PatchCore v3 (6 Mixed SKUs)** | `resnet34` | `1,539` (6 PCB groups) | `0.8375` | `0.7871` | `0.8069` | `77.7%` | `62.0%` | `54.0 ms` |
+| **PatchCore v4 (Dense SKU-Focused)** | **`wide_resnet50_2`** | **`785` (`stride=64`)** | **`0.8988`** | **`0.8253`** | **`0.8679`** | **`86.0%`** | **`80.0%`** | **`113.8 ms`** |
+
+Key takeaways:
+- **SKU-focused normal coverage wins:** Dense overlapping extraction (`stride=64`) on the target PCB family with `wide_resnet50_2` reaches **`0.8988` ROC-AUC**, **`86.0%` accuracy**, and **`100.0%` defect capture (`0` escapes)** at `review_threshold=0.35` (or **`97.3%` defect capture** with **`85.3%` auto-FAIL** and **`66.7%` auto-PASS** at calibrated thresholds `review=0.530, fail=0.621`).
+- **Avoid mixing unrelated PCB designs in one k-NN memory bank:** Mixing 5 unrelated PCB families (`v3`) dilutes coreset prototypes compared to dedicating the memory bank to the target board family (`v2`/`v4`).
+
 ### 4. Run Local Inspection (`src/run_local.py`)
 Aligns and inspects all board images in `data/samples/` against `data/golden_pcb.png`. Automatically uses `OnnxAnomalyScorer` when `outputs/model/model.onnx` exists, or falls back to `HeuristicAnomalyScorer` for initial smoke tests:
 
